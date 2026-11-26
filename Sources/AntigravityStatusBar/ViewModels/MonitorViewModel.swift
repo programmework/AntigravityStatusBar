@@ -50,6 +50,7 @@ final class MonitorViewModel {
     private var directoryWatcher: DirectoryWatcher?
     private var workspaceObserver: NSObjectProtocol?
     private var previousStatusById: [String: AgentTaskStatus] = [:]
+    private var previousBlockKeyById: [String: String] = [:]
     private var hasCompletedInitialTaskLoad = false
     private var toastClearTask: Task<Void, Never>?
 
@@ -157,10 +158,15 @@ final class MonitorViewModel {
         hasCompletedInitialTaskLoad = true
 
         var nextMap: [String: AgentTaskStatus] = [:]
+        var nextBlockKeys: [String: String] = [:]
         for item in loaded {
             nextMap[item.conversationId] = item.status
+            if item.status == .blocked {
+                nextBlockKeys[item.conversationId] = "\(item.blockReason?.rawValue ?? "")|\(item.blockDetail ?? "")"
+            }
         }
         previousStatusById = nextMap
+        previousBlockKeyById = nextBlockKeys
 
         tasks = loaded
         isHookConfigured = hookStatus
@@ -302,10 +308,13 @@ final class MonitorViewModel {
 
         for task in newTasks where !task.isSimulated {
             let oldStatus = previousStatusById[task.conversationId]
-            if task.status == .blocked && oldStatus != .blocked {
-                // 明确阻塞（等待回复 / 执行异常）即使 Antigravity 在前台也可靠推送通知（避免多标签页或切屏漏看）
+            let currentBlockKey = "\(task.blockReason?.rawValue ?? "")|\(task.blockDetail ?? "")"
+            let oldBlockKey = previousBlockKeyById[task.conversationId]
+
+            if task.status == .blocked && (oldStatus != .blocked || oldBlockKey != currentBlockKey) {
+                // 明确阻塞（等待回复 / 等待批准 / 执行异常）在首次进入或切换为新阻塞项时可靠推送通知
                 sendNotification(
-                    id: "blocked-\(task.conversationId)-\(Int(task.updatedAt.timeIntervalSince1970))",
+                    id: "blocked-\(task.conversationId)-\(abs(currentBlockKey.hashValue))",
                     title: "🔴 Antigravity \(task.blockReason?.displayLabel ?? "任务阻塞")",
                     body: "\(task.title)\n\(task.blockDetail ?? "")"
                 )
