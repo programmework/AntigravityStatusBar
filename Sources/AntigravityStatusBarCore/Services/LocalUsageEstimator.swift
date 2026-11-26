@@ -81,8 +81,8 @@ public enum LocalUsageEstimator {
                 weeklyCutoff: weeklyCutoff
             ) { timestamp, model, inputTok, outputTok, cacheTok in
                 let rawTokens = inputTok + outputTok
-                // 输出 Token 权重更高，缓存命中权重较低
-                let weighted = Double(inputTok) + Double(outputTok) * 4.0 + Double(cacheTok) * 0.1
+                // 按 Gemini 实际计费与三点实测回归拟合的加权公式：输出权重高(6x)，缓存命中极低(0.035x)
+                let weighted = Double(inputTok) + Double(outputTok) * 6.0 + Double(cacheTok) * 0.035
 
                 weeklyTokens += rawTokens
                 weeklyWeighted += weighted

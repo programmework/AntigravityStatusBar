@@ -149,7 +149,7 @@ struct SettingsSectionView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Strict 审批超时提醒")
                         .font(.system(size: 11))
-                    Text("默认仅对明确提问与沙箱外审批报警；严格模式可按需开启")
+                    Text("默认仅对明确提问与执行异常报警；严格模式可按需开启")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }

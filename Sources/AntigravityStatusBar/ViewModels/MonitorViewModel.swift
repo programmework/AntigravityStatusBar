@@ -299,18 +299,17 @@ final class MonitorViewModel {
         suppressCompletedWhenFrontmost: Bool
     ) {
         guard Bundle.main.bundleIdentifier != nil else { return }
-        // 用户正处于 Antigravity 前台时，不需要弹桌面通知打扰
-        guard !suppressCompletedWhenFrontmost else { return }
 
         for task in newTasks where !task.isSimulated {
             let oldStatus = previousStatusById[task.conversationId]
             if task.status == .blocked && oldStatus != .blocked {
+                // 明确阻塞（等待回复 / 执行异常）即使 Antigravity 在前台也可靠推送通知（避免多标签页或切屏漏看）
                 sendNotification(
                     id: "blocked-\(task.conversationId)-\(Int(task.updatedAt.timeIntervalSince1970))",
-                    title: "🔴 Antigravity 任务需要关注：\(task.blockReason?.displayLabel ?? "阻塞")",
+                    title: "🔴 Antigravity \(task.blockReason?.displayLabel ?? "任务阻塞")",
                     body: "\(task.title)\n\(task.blockDetail ?? "")"
                 )
-            } else if task.status == .completed && oldStatus == .running {
+            } else if task.status == .completed && oldStatus == .running && !suppressCompletedWhenFrontmost {
                 sendNotification(
                     id: "done-\(task.conversationId)-\(Int(task.updatedAt.timeIntervalSince1970))",
                     title: "🟢 Antigravity 任务已完成",

@@ -101,11 +101,12 @@ struct StatusBarCoreTests {
         ].joined(separator: "\n")
         try lines.write(to: logFile, atomically: true, encoding: .utf8)
 
-        // 默认关闭启发式盲猜（threshold = 0）：普通命令/写文件耗时 40 秒也绝不误报阻塞
+        // 1. 命令刚启动（距文件写入 6s < WaitMsBeforeAsync 10s + 2.5s）：不抢跑误报
         let normalCmd = TranscriptInspector.inspect(
             transcriptPath: logFile.path,
             approvalWaitThreshold: 0,
-            now: now.addingTimeInterval(40)
+            now: now,
+            fileModificationDateOverride: now.addingTimeInterval(-6)
         )
         #expect(normalCmd?.inferredBlockReason == nil)
         #expect(normalCmd?.stepCount == 2)
@@ -115,19 +116,62 @@ struct StatusBarCoreTests {
         #expect(normalCmd?.recentTools == ["read_file", "run_command"])
         #expect(normalCmd?.latestThinking?.contains("Running database migration") == true)
 
-        // 明确带 BypassSandbox=true 的 run_command（超过 3 秒）才精准判定为等待批准
-        let bypassLog = paths.baseDirectory.appendingPathComponent("bypass.jsonl")
-        let bypassLine = """
-        {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"\(JSONCoding.formatISO8601Date(now.addingTimeInterval(-5)))","tool_calls":[{"name":"run_command","args":{"BypassSandbox":"true","toolSummary":"\\"Install global hooks\\""}}]}
-        """
-        try bypassLine.write(to: bypassLog, atomically: true, encoding: .utf8)
-        let bypassSignal = TranscriptInspector.inspect(
-            transcriptPath: bypassLog.path,
+        // 2. 并行调用 [write_file, run_command(WaitMsBeforeAsync=5000)]：
+        //    write_file 已返回 1 条 GENERIC(M=1 < N=2)，超过 5s+2.5s=7.5s 仍未转后台 → 100% 精准识别为卡在等待批准！
+        let parallelApprovalLog = paths.baseDirectory.appendingPathComponent("parallel_approval.jsonl")
+        let parallelApprovalLines = [
+            """
+            {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"\(JSONCoding.formatISO8601Date(now.addingTimeInterval(-30)))","tool_calls":[{"name":"write_file","args":{}},{"name":"run_command","args":{"BypassSandbox":"true","WaitMsBeforeAsync":"5000","toolSummary":"\\"Push v1.0.1 commit\\""}}]}
+            """,
+            """
+            {"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"\(JSONCoding.formatISO8601Date(now.addingTimeInterval(-10)))","content":"Created file."}
+            """
+        ].joined(separator: "\n")
+        try parallelApprovalLines.write(to: parallelApprovalLog, atomically: true, encoding: .utf8)
+        let parallelSignal = TranscriptInspector.inspect(
+            transcriptPath: parallelApprovalLog.path,
             approvalWaitThreshold: 0,
-            now: now
+            now: now,
+            fileModificationDateOverride: now.addingTimeInterval(-9)
         )
-        #expect(bypassSignal?.inferredBlockReason == .waitingApproval)
-        #expect(bypassSignal?.inferredBlockDetail?.contains("Install global hooks") == true)
+        #expect(parallelSignal?.inferredBlockReason == .waitingApproval)
+        #expect(parallelSignal?.inferredBlockDetail?.contains("Push v1.0.1 commit") == true)
+
+        // 3. 命令已获批准并转入后台运行（写入了第 2 条 GENERIC RUNNING，M=2 == N=2）：即便跑 60 秒也绝不误报！
+        let bgRunningLog = paths.baseDirectory.appendingPathComponent("bg_running.jsonl")
+        let bgRunningLines = [
+            parallelApprovalLines,
+            """
+            {"step_index":3,"source":"MODEL","type":"GENERIC","status":"RUNNING","created_at":"\(JSONCoding.formatISO8601Date(now.addingTimeInterval(-4)))","content":"Tool is running as a background task"}
+            """
+        ].joined(separator: "\n")
+        try bgRunningLines.write(to: bgRunningLog, atomically: true, encoding: .utf8)
+        let bgSignal = TranscriptInspector.inspect(
+            transcriptPath: bgRunningLog.path,
+            approvalWaitThreshold: 0,
+            now: now.addingTimeInterval(60),
+            fileModificationDateOverride: now.addingTimeInterval(-4)
+        )
+        #expect(bgSignal?.inferredBlockReason == nil)
+
+        // 4. 并行 [update_focus, ask_question]：即使 update_focus 先返回 1 条 GENERIC，依然 0 秒识别等待回复！
+        let askLog = paths.baseDirectory.appendingPathComponent("ask.jsonl")
+        let askLines = [
+            """
+            {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"\(JSONCoding.formatISO8601Date(now.addingTimeInterval(-2)))","tool_calls":[{"name":"update_focus","args":{}},{"name":"ask_question","args":{}}]}
+            """,
+            """
+            {"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"\(JSONCoding.formatISO8601Date(now.addingTimeInterval(-1)))","content":"OK"}
+            """
+        ].joined(separator: "\n")
+        try askLines.write(to: askLog, atomically: true, encoding: .utf8)
+        let askSignal = TranscriptInspector.inspect(
+            transcriptPath: askLog.path,
+            approvalWaitThreshold: 0,
+            now: now,
+            fileModificationDateOverride: now.addingTimeInterval(-1)
+        )
+        #expect(askSignal?.inferredBlockReason == .waitingInput)
     }
 
     @Test("LocalUsageEstimator 正确聚合 5 小时与 7 天真实 Token 并支持手动校准")
@@ -156,9 +200,9 @@ struct StatusBarCoreTests {
             calibration: QuotaCalibration(fiveHourBudgetUnits: 1_000_000, weeklyBudgetUnits: 5_000_000),
             now: now
         )
-        // 5h weighted = 400_000 + 25_000*4 = 500_000 -> 50% 剩余
+        // 5h weighted = 400_000 + 25_000*6 = 550_000 -> 45% 剩余
         #expect(snap.source == .localTranscript)
-        #expect(snap.fiveHour?.roundedPercent == 50)
+        #expect(snap.fiveHour?.roundedPercent == 45)
         #expect(snap.fiveHour?.turnCount == 1)
         #expect(snap.weekly?.turnCount == 2)
         #expect(snap.modelGroups.count == 2)

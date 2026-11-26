@@ -36,23 +36,23 @@ public enum SubscriptionPlan: String, Codable, Sendable, CaseIterable, Identifia
         self != .freePlus
     }
 
-    /// 按实测回归反推的默认 5 小时参考容量（加权 Token 单位）
+    /// 按多时间点实测回归拟合的默认 5 小时参考容量（加权 Token 单位）
     public var defaultFiveHourBudgetUnits: Double {
         switch self {
         case .freePlus: return 0
-        case .pro: return 9_500_000
-        case .ultra5x: return 47_500_000
-        case .ultra20x: return 190_000_000
+        case .pro: return 6_200_000
+        case .ultra5x: return 31_000_000
+        case .ultra20x: return 124_000_000
         }
     }
 
-    /// 按实测回归反推的默认一周参考容量（加权 Token 单位）
+    /// 按多时间点实测回归拟合的默认一周参考容量（加权 Token 单位）
     public var defaultWeeklyBudgetUnits: Double {
         switch self {
-        case .freePlus: return 10_000_000
-        case .pro: return 40_000_000
-        case .ultra5x: return 200_000_000
-        case .ultra20x: return 800_000_000
+        case .freePlus: return 6_000_000
+        case .pro: return 24_500_000
+        case .ultra5x: return 122_500_000
+        case .ultra20x: return 490_000_000
         }
     }
 }
@@ -271,9 +271,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.autoMarkReadOnAntigravityFocus = try c.decodeIfPresent(Bool.self, forKey: .autoMarkReadOnAntigravityFocus) ?? true
 
         if let existingCal = try c.decodeIfPresent(QuotaCalibration.self, forKey: .calibration) {
-            // 若旧配置文件尚未包含 subscriptionPlan 且用户未做过手动校准，自动平滑升级至最新实测 Pro 精准基准
-            if decodedPlan == nil && existingCal.calibratedAt == nil {
-                self.calibration = QuotaCalibration.forPlan(.pro)
+            // 未手动校准且仍为旧公式默认预算时，自动平滑升级至最新黄金加权公式基准
+            let legacyFiveHourBudgets: Set<Double> = [2_500_000, 9_500_000, 12_500_000]
+            if existingCal.calibratedAt == nil && legacyFiveHourBudgets.contains(existingCal.fiveHourBudgetUnits) {
+                self.calibration = QuotaCalibration.forPlan(self.subscriptionPlan)
             } else {
                 self.calibration = existingCal
             }
