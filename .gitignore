@@ -1,0 +1,7 @@
+.build/
+dist/
+.DS_Store
+*.swp
+.swiftpm/
+xcuserdata/
+Assets/Assets.xcassets/AppIcon.appiconset/icon_*.png
