@@ -58,7 +58,7 @@
 
 ### 方式一：直接下载预编译安装包（Apple Silicon）
 
-1. 在 [Releases](../../releases) 页面下载 `AntigravityStatusBar-v1.0.1-macos-arm64.zip` 并解压。
+1. 在 [Releases](../../releases) 页面下载 `AntigravityStatusBar-v1.0.2-macos-arm64.zip` 并解压。
 2. 将 `AntigravityStatusBar.app` 拖入 `/Applications`（应用程序）。
 3. 运行压缩包内附带脚本注册全局 Hook：
    ```bash

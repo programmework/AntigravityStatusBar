@@ -58,7 +58,7 @@
 
 ### Option 1: Download Prebuilt App (Apple Silicon)
 
-1. Download `AntigravityStatusBar-v1.0.1-macos-arm64.zip` from [Releases](../../releases) and unzip it.
+1. Download `AntigravityStatusBar-v1.0.2-macos-arm64.zip` from [Releases](../../releases) and unzip it.
 2. Move `AntigravityStatusBar.app` to `/Applications`.
 3. Install the official Lifecycle Hook collector:
    ```bash
